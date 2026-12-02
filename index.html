@@ -40,7 +40,7 @@ small{color:#9edbff}
 <div class="row"><button class="card" data-c="peak"><b>Peakline</b><small>Daytime · open mountain run</small></button><button class="card" data-c="night"><b>Nights Pipe</b><small>Night · turns + half pipe</small></button></div>
 <div class="lbl">2 · CHOOSE A MODE</div>
 <button data-m="Free Ski">Free Ski</button>
-<button data-m="Freestyle">Freestyle</button>
+<button data-m="Trick Run">Trick Run</button>
 <button data-m="Time Trial">Time Trial</button>
 <button class="alt" data-o="ctl">Controls</button>
 <label>Steering sensitivity<input id="sens" type="range" min=".6" max="1.6" step=".1"></label>
@@ -165,7 +165,7 @@ function patch(x0,x1,z0,z1,color){const cs=.6,nx=Math.ceil((x1-x0)/cs),nz=Math.c
  fg.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({color,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})))}
 function buildFeatures(m){
  if(fg)scene.remove(fg);fg=new THREE.Group();scene.add(fg);F=[];gates=[];
- const r=rng(7),step=m=='Freestyle'?60:m=='Time Trial'?170:130;
+ const r=rng(7),step=m=='Trick Run'?60:m=='Time Trial'?170:130;
  for(let z=140;z<LEN-120;z+=step+r()*20){const t=r(),x=cx(z)+(r()-.5)*18;if(C.pipe&&z+40>C.pipe.z0&&z<C.pipe.z1+90)continue;F.push(t<.6?{t:'k',x,z,w:7}:{t:'b',x,z,w:3})}
  if(C.pipe)patch(C.pipe.xp-13,C.pipe.xp+13,C.pipe.z0-4,C.pipe.z1+4,0xdfeeff);
  for(const f of F){
@@ -181,7 +181,7 @@ function buildFeatures(m){
    p.position.set(x+s,hf(x+s,z)+1.7,z);fg.add(p)}
   const bn=new THREE.Mesh(new THREE.BoxGeometry(11,.5,.1),new THREE.MeshLambertMaterial({color:c}));bn.position.set(x,hf(x,z)+3.4,z);fg.add(bn);
   gates.push({x,z,hit:false})}
- if(m=='Time Trial'){const fl=new THREE.Mesh(new THREE.BoxGeometry(40,.4,.4),new THREE.MeshLambertMaterial({color:0x222222}));
+ if(m!='Free Ski'){const fl=new THREE.Mesh(new THREE.BoxGeometry(40,.4,.4),new THREE.MeshLambertMaterial({color:0x222222}));
   fl.position.set(cx(LEN-100),hf(cx(LEN-100),LEN-100)+4,LEN-100);fg.add(fl)}
 }
 
@@ -301,9 +301,11 @@ function update(dt){
  if(P.crash<=0)treeHit();
  P.ga+=((P.air&&K.shift?1:0)-P.ga)*Math.min(1,dt*12);
  /* modes */
- if(P.z>LEN-100&&mode=='Time Trial'&&!fin){fin=true;const t=tm+pen;let nb='';if(!B().bt||t<B().bt){B().bt=t;save();nb=' New best!'}
+ if(P.z>LEN-100&&mode=='Trick Run'&&!fin){fin=true;const nb=score>0&&score>=B().best?' New best!':'';
+  $('#dtxt').textContent='Final score '+score.toLocaleString()+' · Best '+B().best.toLocaleString()+'.'+nb;state='done';show('done')}
+ else if(P.z>LEN-100&&mode=='Time Trial'&&!fin){fin=true;const t=tm+pen;let nb='';if(!B().bt||t<B().bt){B().bt=t;save();nb=' New best!'}
   $('#dtxt').textContent='Time '+t.toFixed(2)+'s'+(pen?' (incl. '+pen.toFixed(1)+'s penalties)':'')+' · Best '+B().bt.toFixed(2)+'s.'+nb;state='done';show('done')}
- else if(P.z>LEN+40&&mode!='Time Trial'){reset(false);say('BACK TO THE TOP',1.5)}
+ else if(P.z>LEN+40&&mode=='Free Ski'){reset(false);say('BACK TO THE TOP',1.5)}
  if(mode=='Time Trial')for(const g of gates)if(!g.hit&&P.z>g.z){g.hit=true;if(Math.abs(P.x-g.x)<5.5)gp++;else{pen+=2;say('MISSED GATE +2s',1.5)}}
 }
 function pose(dt){
@@ -331,7 +333,7 @@ function hud(){
  $('#speed').textContent=Math.round(P.v*3.6)+' km/h';
  let lv='';if(P.air&&!toastT){const c=calc();if(c.pts>0)lv=c.nm.join(' ')+' +'+(c.pts*(comboT>0?Math.min(8,mult+1):1)).toLocaleString()}
  $('#trick').textContent=toastT>0?toast:lv;
- $('#info').innerHTML=mode.toUpperCase()+' · '+C.name.toUpperCase()+(P.sw?' · SWITCH':'')+'<br>'+(mode=='Time Trial'?'TIME '+(tm+pen).toFixed(1)+'s · GATES '+gp+'/'+gates.length+(B().bt?'<br><small>BEST '+B().bt.toFixed(2)+'s</small>':''):'DISTANCE '+Math.floor(P.z)+' m');
+ $('#info').innerHTML=mode.toUpperCase()+' · '+C.name.toUpperCase()+(P.sw?' · SWITCH':'')+'<br>'+(mode=='Time Trial'?'TIME '+(tm+pen).toFixed(1)+'s · GATES '+gp+'/'+gates.length+(B().bt?'<br><small>BEST '+B().bt.toFixed(2)+'s</small>':''):'DISTANCE '+Math.floor(P.z)+(mode=='Trick Run'?' / '+(LEN-100):'')+' m');
 }
 let last=0;
 function loop(t){requestAnimationFrame(loop);const dt=Math.min((t-last)/1000||.016,.05);last=t;
