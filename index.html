@@ -336,9 +336,12 @@ function crash(msg){sfx.crash();P.sw=0;P.ch=0;P.crash=1.8;P.air=false;P.v=0;P.vy
 function calc(){
  const yN=Math.round(P.yaw/Math.PI),pN=Math.round(P.pitch/(2*Math.PI)),rN=Math.round(P.roll/(2*Math.PI));
  const half=Math.abs(yN),fl=Math.abs(pN),rl=Math.abs(rN),nm=[];let pts=0;
- if(half>=1){pts+=half*half*75;const ns=P.sw^(half&1);nm.push((ns?'SWITCH ':'')+half*180);if(ns)pts+=150}
- if(rl){pts+=rl*500;nm.push(rl>1?'DOUBLE CORK':'CORK')}
- if(fl){pts+=fl*900;nm.push((fl>1?'DOUBLE ':'')+(pN>0?'FRONTFLIP':'BACKFLIP'))}
+ let ns=0,tn='';
+ if(half>=1){pts+=half*half*75;ns=P.sw^(half&1);if(ns)pts+=150}
+ if(rl){pts+=rl*500;tn+=rl>1?'DOUBLE CORK ':'CORK '}
+ if(fl){pts+=fl*900;tn+=(fl>1?'DOUBLE ':'')+(pN>0?'FRONTFLIP ':'BACKFLIP ')}
+ if(half>=1)tn+=half*180;
+ tn=((ns?'SWITCH ':'')+tn).trim();if(tn)nm.push(tn);
  for(const g of P.grabs){pts+=GP[g]||250;nm.push(g)}
  if(P.at>.8){pts+=Math.floor(P.at*150);if(P.at>1.4)nm.push('BIG AIR')}
  return{pts,nm,yN,pN,rN}
@@ -395,9 +398,9 @@ function update(dt){
   const ty=((q?1:0)-(e?1:0))*9,tp=sh?P.wp:((up?1:0)-(dn?1:0))*7,tr=sh?P.wr:((l?1:0)-(r?1:0))*7;
   const ky=q||e,kp=!sh&&(up||dn),kr=!sh&&(l||r);
   P.wy+=(ty-P.wy)*Math.min(1,dt*(ky?5:8));P.wp+=(tp-P.wp)*Math.min(1,dt*(kp?5:8));P.wr+=(tr-P.wr)*Math.min(1,dt*(kr?5:8));
-  if(!ky&&!sh)P.yaw+=(Math.round(P.yaw/Math.PI)*Math.PI-P.yaw)*Math.min(1,dt*3);
-  if(!kp&&!sh)P.pitch+=(Math.round(P.pitch/6.2832)*6.2832-P.pitch)*Math.min(1,dt*3);
-  if(!kr&&!sh)P.roll+=(Math.round(P.roll/6.2832)*6.2832-P.roll)*Math.min(1,dt*3);
+  if(!ky&&!sh)P.yaw+=(Math.round(P.yaw/Math.PI)*Math.PI-P.yaw)*Math.min(1,dt*1.2);
+  if(!kp&&!sh)P.pitch+=(Math.round(P.pitch/6.2832)*6.2832-P.pitch)*Math.min(1,dt*1.8);
+  if(!kr&&!sh)P.roll+=(Math.round(P.roll/6.2832)*6.2832-P.roll)*Math.min(1,dt*1.8);
   P.yaw+=P.wy*dt;P.pitch+=P.wp*dt;P.roll+=P.wr*dt;
   if(sh){P.grab=up&&l?'JAPAN':up&&r?'METHOD':dn&&l?'STALEFISH':up?'NOSE':dn?'TAIL':l?'SAFETY':r?'INDY':'MUTE';P.gt+=dt;if(P.gt>.15)P.grabs.add(P.grab)}else{P.gt=0;P.grab=''}
   const gh=hf(P.x,P.z);if(P.y<=gh&&P.vy<0)land(gh);
