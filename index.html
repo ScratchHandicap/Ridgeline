@@ -115,7 +115,7 @@ function fh(f,x,z){const u=z-f.z,v=Math.abs(x-f.x);
 const hf=(x,z)=>{let h=base(x,z);for(const f of F)if(z>f.z-1&&z<f.z+36)h+=fh(f,x,z);return h};
 
 let world;
-function buildWorld(){if(world)scene.remove(world);world=new THREE.Group();world.add(world);TB={};LEN=C.len;
+function buildWorld(){if(world)scene.remove(world);world=new THREE.Group();scene.add(world);TB={};LEN=C.len;
  const NX=86,DX=3,DZ=2.4,NZ=Math.ceil((LEN+120)/DZ),pos=[],col=[],ix=[];
  for(let i=0;i<=NZ;i++){const z=-30+i*DZ;for(let j=0;j<=NX;j++){
   const x=cx(z)+(j-NX/2)*DX,d=Math.abs(x-cx(z)),g=d<24?.95+.03*Math.sin(x*.9):.8+.05*Math.sin(x*.3+z*.2);
