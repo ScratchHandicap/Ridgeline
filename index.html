@@ -1,0 +1,310 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PEAKLINE | Ski the Mountain</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#a9d9f5;font-family:Arial,sans-serif;color:white}
+canvas{display:block;width:100vw;height:100vh}
+#menu{position:fixed;inset:0;background:linear-gradient(180deg,#102c49dd,#102c4966),url("");display:flex;align-items:center;justify-content:center;text-align:center}
+.panel{width:min(500px,92vw);padding:35px;background:#10243add;border:1px solid #ffffff30;border-radius:18px;box-shadow:0 15px 60px #0006}
+h1{font-size:54px;letter-spacing:8px;margin:0;color:#fff}
+.sub{letter-spacing:5px;color:#9edbff;margin:8px 0 28px}
+button{display:block;width:100%;padding:14px;margin:10px 0;border:0;border-radius:8px;background:#d9f2ff;color:#12304a;font-size:16px;font-weight:bold;cursor:pointer}
+button:hover{background:#83d1ff}
+#help{font-size:12px;line-height:1.8;color:#c5d9e9;margin-top:20px}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}
+.box{position:absolute;background:#10243acc;border:1px solid #ffffff30;border-radius:10px;padding:12px 16px}
+#score{top:18px;left:18px;font-size:22px;font-weight:bold}
+#speed{top:18px;right:18px;text-align:right;font-size:22px}
+#trick{top:25%;left:50%;transform:translateX(-50%);text-align:center;font-size:25px;font-weight:bold;text-shadow:0 2px 8px #000;min-width:260px}
+#mode{bottom:18px;left:18px;font-size:13px}
+#notice{bottom:18px;right:18px;font-size:13px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="menu">
+ <div class="panel">
+  <h1>PEAKLINE</h1>
+  <div class="sub">FIND YOUR LINE.</div>
+  <p>Choose your mountain session</p>
+  <button onclick="start('Free Ski')">FREE SKI</button>
+  <button onclick="start('Freestyle')">FREESTYLE</button>
+  <button onclick="start('Time Trial')">TIME TRIAL</button>
+  <button onclick="showControls()">CONTROLS</button>
+  <div id="help">W / ↑ Accelerate · S / ↓ Brake<br>A / D Turn · SPACE Jump<br>Q / E Spin · SHIFT Grab<br>R Reset · ESC Pause</div>
+ </div>
+</div>
+
+<div id="hud">
+ <div class="box" id="score">SCORE: 0<br><small>BEST: 0</small></div>
+ <div class="box" id="speed">0 km/h</div>
+ <div id="trick"></div>
+ <div class="box" id="mode"></div>
+ <div class="box" id="notice">ESC: Pause · R: Reset</div>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const menu=document.getElementById("menu");
+const hud=document.getElementById("hud");
+let W,H;
+function resize(){W=canvas.width=innerWidth;H=canvas.height=innerHeight}
+addEventListener("resize",resize);resize();
+
+const keys={};
+addEventListener("keydown",e=>{
+ const k=e.key.toLowerCase();
+ keys[k]=true;
+ if([" ","arrowup","arrowdown","arrowleft","arrowright"].includes(k))e.preventDefault();
+ if(k==="escape"&&running)pause();
+ if(k==="r"&&running)reset();
+});
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+let running=false,paused=false,gameMode="Free Ski";
+let player,objects,score,best,runTime,airTime,spin,flip,grab,combo;
+let speed=0,world=0,lastTime=0,spawnTimer=0,courseDistance=0;
+let message="",messageTimer=0;
+
+best=Number(localStorage.getItem("peaklineBest")||0);
+
+function showControls(){
+ document.getElementById("help").innerHTML=
+ "W / ↑ Accelerate · S / ↓ Brake<br>A / D Turn · SPACE Jump<br>Q / E Spin · SHIFT Grab<br>R Reset · ESC Pause<br><br>Choose a mode to start!";
+}
+function start(mode){
+ gameMode=mode;
+ menu.style.display="none";hud.style.display="block";
+ running=true;paused=false;
+ reset();
+}
+function reset(){
+ player={x:0,y:0,vy:0,grounded:true,angle:0,tilt:0};
+ objects=[];score=0;speed=0;world=0;runTime=0;
+ airTime=0;spin=0;flip=0;grab=false;combo=0;
+ courseDistance=0;spawnTimer=0;
+ message="";messageTimer=0;
+}
+function pause(){
+ if(!running)return;
+ paused=!paused;
+ menu.style.display=paused?"flex":"none";
+ document.querySelector(".panel").innerHTML=paused?
+ `<h1>PAUSED</h1><div class="sub">TAKE A BREATHER</div>
+ <button onclick="resume()">RESUME</button>
+ <button onclick="start(gameMode)">RESTART</button>
+ <button onclick="goMenu()">MAIN MENU</button>`:
+ document.querySelector(".panel").innerHTML;
+}
+function resume(){paused=false;menu.style.display="none"}
+function goMenu(){
+ running=false;paused=false;hud.style.display="none";menu.style.display="flex";
+ location.reload();
+}
+function say(s){message=s;messageTimer=1.6}
+
+function project(x,z,y=0){
+ const scale=H*.85/(z+12);
+ return {x:W/2+(x-player.x)*scale,
+ y:H*.40+scale*5-y*scale,
+ scale};
+}
+function line(x1,y1,x2,y2,color,width=2){
+ ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+ ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+}
+function polygon(points,color){
+ ctx.fillStyle=color;ctx.beginPath();
+ points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+ ctx.closePath();ctx.fill();
+}
+function drawMountain(){
+ let sky=ctx.createLinearGradient(0,0,0,H);
+ sky.addColorStop(0,"#67b7ed");sky.addColorStop(.65,"#d7efff");sky.addColorStop(1,"#f5fbff");
+ ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+
+ // Distant mountain peaks
+ for(let i=0;i<9;i++){
+ let x=i*W/7-W*.1;
+ let peak=H*.20+(i%3)*H*.06;
+ polygon([{x:x-W*.16,y:H*.48},{x,y:peak},{x:x+W*.18,y:H*.48}],"#9ab9d0");
+ polygon([{x:x-W*.045,y:peak+H*.10},{x,y:peak},{x:x+W*.07,y:peak+H*.13}],"#f4fbff");
+ }
+ // Snow slope
+ polygon([{x:0,y:H*.46},{x:W,y:H*.46},{x:W,y:H},{x:0,y:H}],"#eaf5fc");
+
+ // Perspective ski trail
+ for(let z=100;z>2;z-=4){
+ let a=project(-15,z),b=project(15,z),c=project(15,z-4),d=project(-15,z-4);
+ polygon([a,b,c,d],Math.floor(z/4)%2?"#f4f9fd":"#e5f1f8");
+ }
+ // Trail boundaries
+ for(let side of [-1,1]){
+ let prev=null;
+ for(let z=100;z>2;z-=3){
+ let p=project(side*13,z);
+ if(prev)line(prev.x,prev.y,p.x,p.y,"#ffffffaa",2);
+ prev=p;
+ }
+ }
+}
+function tree(x,z){
+ let p=project(x,z),s=p.scale;
+ if(s<1)return;
+ ctx.fillStyle="#76563d";
+ ctx.fillRect(p.x-2*s,p.y-13*s,4*s,14*s);
+ for(let i=0;i<3;i++){
+ polygon([{x:p.x,y:p.y-(25+i*10)*s},
+ {x:p.x-12*s,y:p.y-(5+i*9)*s},
+ {x:p.x+12*s,y:p.y-(5+i*9)*s}],"#17614f");
+ }
+}
+function drawObjects(){
+ for(let o of objects.slice().sort((a,b)=>b.z-a.z)){
+ let p=project(o.x,o.z);
+ if(o.type==="tree"){tree(o.x,o.z);continue}
+ if(o.type==="ramp"){
+ polygon([{x:p.x-35*p.scale,y:p.y},{x:p.x+35*p.scale,y:p.y},
+ {x:p.x+25*p.scale,y:p.y-15*p.scale},{x:p.x-25*p.scale,y:p.y-15*p.scale}],"#9bd5f2");
+ line(p.x-35*p.scale,p.y,p.x-25*p.scale,p.y-15*p.scale,"#fff",3);
+ }
+ if(o.type==="rail"){
+ line(p.x-25*p.scale,p.y,p.x+25*p.scale,p.y-8*p.scale,"#667d91",5);
+ line(p.x-25*p.scale,p.y-4*p.scale,p.x+25*p.scale,p.y-12*p.scale,"#dcebf4",2);
+ }
+ if(o.type==="box"){
+ polygon([{x:p.x-27*p.scale,y:p.y},{x:p.x+27*p.scale,y:p.y},
+ {x:p.x+27*p.scale,y:p.y-8*p.scale},{x:p.x-27*p.scale,y:p.y-8*p.scale}],"#e4a84d");
+ }
+ }
+}
+function spawn(){
+ const r=Math.random();
+ let type=r<.48?"tree":r<.68?"ramp":r<.84?"rail":"box";
+ let x=type==="tree"?(Math.random()<.5?-1:1)*(13+Math.random()*5):(Math.random()*12-6);
+ objects.push({type,x,z:95});
+}
+function drawSkier(){
+ let x=W/2+player.x*H*.04;
+ let y=H*.76-player.y*H*.12;
+ ctx.save();ctx.translate(x,y);
+ ctx.rotate(player.tilt+player.angle);
+ // shadow
+ ctx.fillStyle="#6d8ca044";ctx.beginPath();ctx.ellipse(0,20,24,7,0,0,Math.PI*2);ctx.fill();
+ // skis
+ ctx.strokeStyle="#203c53";ctx.lineWidth=5;ctx.lineCap="round";
+ ctx.beginPath();ctx.moveTo(-17,20);ctx.lineTo(17,20);ctx.stroke();
+ // legs and body
+ line(-5,5,-8,18,"#182d40",5);line(5,5,8,18,"#182d40",5);
+ ctx.fillStyle="#ed6c40";ctx.fillRect(-9,-18,18,24);
+ ctx.fillStyle="#193c59";ctx.beginPath();ctx.arc(0,-25,8,0,Math.PI*2);ctx.fill();
+ // arms
+ line(-8,-12,-18,0,"#193c59",4);line(8,-12,18,0,"#193c59",4);
+ // poles
+ line(-18,0,-23,19,"#455e71",2);line(18,0,23,19,"#455e71",2);
+ if(grab){line(8,-5,15,8,"#ed6c40",4)}
+ ctx.restore();
+}
+function draw(){
+ drawMountain();drawObjects();drawSkier();
+ // sun
+ ctx.fillStyle="#fff5bd";ctx.beginPath();ctx.arc(W*.83,H*.12,32,0,Math.PI*2);ctx.fill();
+}
+function land(){
+ if(!player.grounded)return;
+ if(airTime>.12){
+ let rotations=Math.floor(Math.abs(spin)/(Math.PI*2));
+ let degrees=Math.round(Math.abs(spin)*180/Math.PI/180)*180;
+ let points=rotations*500+Math.floor(airTime*180)+flip*700+(grab?450:0);
+ if(rotations===0&&flip===0&&!grab)points=Math.floor(airTime*60);
+ if(points>0){
+ score+=points;
+ combo++;
+ say((rotations?rotations*360+" SPIN ":"")+(flip?"FLIP ":"")+(grab?"GRAB ":"")+"+"+points);
+ }
+ }
+ airTime=0;spin=0;flip=0;grab=false;
+}
+function update(dt){
+ if(!running||paused)return;
+ runTime+=dt;
+ const accelerating=keys.w||keys.arrowup;
+ const braking=keys.s||keys.arrowdown;
+ if(accelerating)speed+=26*dt;
+ else speed-=7*dt;
+ if(braking)speed-=45*dt;
+ speed=Math.max(0,Math.min(75,speed));
+ let turn=(keys.a||keys.arrowleft?-1:0)+(keys.d||keys.arrowright?1:0);
+ player.x+=turn*dt*(2+speed*.075);
+ player.x=Math.max(-10,Math.min(10,player.x));
+ player.tilt+=(turn*.28-player.tilt)*Math.min(1,dt*6);
+
+ if(keys[" "]&&player.grounded&&speed>8){
+ player.grounded=false;player.vy=8+speed*.045;
+ airTime=0;spin=0;flip=0;grab=false;say("TAKE OFF!");
+ }
+ if(!player.grounded){
+ airTime+=dt;
+ player.y+=player.vy*dt;
+ player.vy-=17*dt;
+ if(keys.q)spin-=dt*4.5;
+ if(keys.e)spin+=dt*4.5;
+ if(keys.shift)grab=true;
+ player.angle=spin;
+ if(player.y<=0){
+ player.y=0;player.grounded=true;player.angle=0;land();
+ }
+ }else{player.y=0;player.angle=0}
+
+ world+=speed*dt*.55;
+ courseDistance+=speed*dt*.8;
+ spawnTimer-=dt;
+ if(spawnTimer<=0){spawn();spawnTimer=.6+Math.random()*.7}
+ for(let o of objects)o.z-=speed*dt*.8;
+ objects=objects.filter(o=>o.z>-4);
+
+ // Obstacle collisions
+ if(player.grounded){
+ for(let o of objects){
+ if(o.z<3&&o.z>-1&&o.type!=="tree"&&Math.abs(o.x-player.x)<2.3){
+ if(o.type==="ramp"&&speed>12){
+ player.grounded=false;player.vy=8+speed*.05;
+ airTime=0;spin=0;flip=0;grab=false;say("RAMP!");
+ o.z=-5;
+ }else if(o.type!=="ramp"){
+ speed*=.45;say("BUMP!");
+ o.z=-5;
+ }
+ }
+ }
+ }
+ if(gameMode==="Time Trial"&&courseDistance>1200){
+ say("FINISH! TIME: "+runTime.toFixed(1)+"s");
+ speed=0;
+ }
+ if(messageTimer>0)messageTimer-=dt;
+ updateHUD();
+}
+function updateHUD(){
+ document.getElementById("score").innerHTML=
+ "SCORE: "+score.toLocaleString()+"<br><small>BEST: "+Math.max(best,score).toLocaleString()+"</small>";
+ document.getElementById("speed").innerHTML=Math.round(speed*1.4)+" km/h";
+ document.getElementById("trick").innerHTML=messageTimer>0?message:"";
+ document.getElementById("mode").innerHTML=gameMode.toUpperCase()+"<br>"+(gameMode==="Time Trial"?"DISTANCE: "+Math.floor(courseDistance)+" m":"TIME: "+runTime.toFixed(1)+"s");
+ if(score>best){best=score;localStorage.setItem("peaklineBest",best)}
+}
+function loop(t){
+ let dt=Math.min((t-lastTime)/1000||0,.04);lastTime=t;
+ update(dt);draw();requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
