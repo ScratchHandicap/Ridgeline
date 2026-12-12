@@ -92,12 +92,12 @@ let S={best:0,bt:0,sens:1,b:{},course:'peak',coins:0,own:{},eq:{}};try{Object.as
 const save=()=>{try{localStorage.setItem('peakline',JSON.stringify(S))}catch(e){}};
 
 /* ---------- renderer ---------- */
-const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,TOUCH?1.5:2));R.setSize(innerWidth,innerHeight);
+const R=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});R.setPixelRatio(Math.min(devicePixelRatio,TOUCH?1.5:2));R.setSize(innerWidth,innerHeight);R.outputEncoding=THREE.sRGBEncoding;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.12;R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
 document.body.prepend(R.domElement);
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x9fd3f5);scene.fog=new THREE.Fog(0xcfe9fb,120,520);
 const cam=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.5,1500);
-const hemi=new THREE.HemisphereLight(0xffffff,0x9fb7cc,.95);scene.add(hemi);
-const sun=new THREE.DirectionalLight(0xfff1cf,.8);sun.position.set(60,100,-40);scene.add(sun);
+const hemi=new THREE.HemisphereLight(0xeaf6ff,0x8298ad,1.05);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xfff3dc,1.35);sun.position.set(90,150,-80);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-110;sun.shadow.camera.right=110;sun.shadow.camera.top=150;sun.shadow.camera.bottom=-150;sun.shadow.camera.near=1;sun.shadow.camera.far=420;sun.shadow.bias=-.00025;scene.add(sun);
 const lamp=new THREE.PointLight(0xcfe3ff,0,70,1);scene.add(lamp);
 const sky=new THREE.Group();sky.visible=false;scene.add(sky);
 {const p=[],r=rng(5);for(let i=0;i<350;i++){const a=r()*6.283,b=Math.acos(r()*.95),R=900;p.push(R*Math.sin(b)*Math.cos(a),R*Math.cos(b),R*Math.sin(b)*Math.sin(a))}
@@ -171,8 +171,8 @@ function fh(f,x,z){const u=z-f.z,v=Math.abs(x-f.x);
  return v>.5||u<0||u>12?0:1.1*Math.min(1,u*2,(12-u)*2)}
 const hf=(x,z)=>{let h=base(x,z);for(const f of F)if(z>f.z-1&&z<f.z+36)h+=fh(f,x,z);return h};
 
-let world;
-function buildWorld(){if(world)scene.remove(world);world=new THREE.Group();scene.add(world);TB={};LEN=C.len;
+let world,liftChairs=[];
+function buildWorld(){if(world)scene.remove(world);world=new THREE.Group();scene.add(world);TB={};liftChairs=[];LEN=C.len;
  const NX=86,DX=3,DZ=2.4,NZ=Math.ceil((LEN+120)/DZ),pos=[],col=[],ix=[];
  for(let i=0;i<=NZ;i++){const z=-30+i*DZ;for(let j=0;j<=NX;j++){
   const x=cx(z)+(j-NX/2)*DX,d=Math.abs(x-cx(z)),g=d<24?.95+.03*Math.sin(x*.9):.8+.05*Math.sin(x*.3+z*.2);
@@ -181,26 +181,47 @@ function buildWorld(){if(world)scene.remove(world);world=new THREE.Group();scene
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(ix);g.computeVertexNormals();
  {const nn=g.attributes.normal.array,cc=g.attributes.color.array;for(let i=0;i<nn.length/3;i++){const ny=nn[i*3+1],sh=.72+.28*ny*ny;cc[i*3]*=sh*.97;cc[i*3+1]*=sh;cc[i*3+2]*=Math.min(1.05,sh+.12)}}
- world.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true})));
+ const snowSurface=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.94,metalness:0}));snowSurface.receiveShadow=true;world.add(snowSurface);
  const r=rng(3),T=new THREE.Matrix4(),N=650;
  const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(.25,.3,1.6,6),new THREE.MeshLambertMaterial({color:0x6b4b35}),N);
  const cone2=new THREE.InstancedMesh(new THREE.ConeGeometry(1.3,4.4,7),new THREE.MeshLambertMaterial({color:C.tree}),N),cap=new THREE.InstancedMesh(new THREE.ConeGeometry(.8,1.9,7),new THREE.MeshLambertMaterial({color:0xf2f8ff}),N);
  const cone=new THREE.InstancedMesh(new THREE.ConeGeometry(1.7,6,7),new THREE.MeshLambertMaterial({color:C.tree}),N);
  for(let i=0;i<N;i++){const z=r()*LEN,x=cx(z)+(r()<.5?-1:1)*(28+r()*70),y=base(x,z),s=.8+r()*1.1;
   T.makeScale(s,s,s).setPosition(x,y+.8*s,z);trunk.setMatrixAt(i,T);T.setPosition(x,y+(1.6+3)*s,z);cone.setMatrixAt(i,T);T.setPosition(x,y+(1.6+5.4)*s,z);cone2.setMatrixAt(i,T);T.setPosition(x,y+(1.6+7.9)*s,z);cap.setMatrixAt(i,T);(TB[Math.floor(z/20)]||(TB[Math.floor(z/20)]=[])).push({x,z,s})}
- for(const m of [trunk,cone,cone2,cap])m.frustumCulled=false;
+ for(const m of [trunk,cone,cone2,cap]){m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;}
  world.add(trunk,cone,cone2,cap);
  if(!C.night){
- const lm=new THREE.MeshLambertMaterial({color:0x7a8c99}),pts=[];
- for(let z=60;z<LEN;z+=90){const x=cx(z)-42,y=base(x,z);
-  const t=new THREE.Mesh(new THREE.CylinderGeometry(.25,.35,10,6),lm);t.position.set(x,y+5,z);world.add(t);
-  const a=new THREE.Mesh(new THREE.BoxGeometry(4,.3,.3),lm);a.position.set(x,y+10,z);world.add(a);pts.push(new THREE.Vector3(x,y+10,z))}
- world.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x3a4650})));
+ // Full two-way chairlift: towers, sheaves, twin cables and moving six-seat chairs.
+ const steel=new THREE.MeshStandardMaterial({color:0x536575,metalness:.72,roughness:.34});
+ const cableMat=new THREE.LineBasicMaterial({color:0x263746});
+ const seatMat=new THREE.MeshStandardMaterial({color:0x263b4b,metalness:.22,roughness:.58});
+ const cushionMat=new THREE.MeshStandardMaterial({color:0x8fc8df,metalness:.08,roughness:.72});
+ const liftX=z=>cx(z)-42, liftY=(z,lane=0)=>base(liftX(z)+lane,z)+10.8;
+ const makeCable=lane=>{const pts=[];for(let z=35;z<LEN-20;z+=12)pts.push(new THREE.Vector3(liftX(z)+lane,liftY(z,lane),z));
+  const curve=new THREE.CatmullRomCurve3(pts);const cable=new THREE.Mesh(new THREE.TubeGeometry(curve,Math.max(80,pts.length*2),.075,6,false),new THREE.MeshStandardMaterial({color:0x263746,metalness:.85,roughness:.3}));world.add(cable)};
+ makeCable(-3.5);makeCable(3.5);
+ for(let z=70;z<LEN-65;z+=175){const x=liftX(z),y=base(x,z),tower=new THREE.Group();tower.position.set(x,y,z);
+  const legGeo=new THREE.CylinderGeometry(.22,.32,10.8,8);
+  for(const dx of [-3.2,3.2]){const leg=new THREE.Mesh(legGeo,steel);leg.position.set(dx,5.4,0);leg.rotation.z=dx*.025;tower.add(leg)}
+  const cross=new THREE.Mesh(new THREE.BoxGeometry(9.5,.38,.42),steel);cross.position.y=10.7;tower.add(cross);
+  const head=new THREE.Mesh(new THREE.BoxGeometry(8.2,.45,.75),steel);head.position.set(0,11.05,0);tower.add(head);
+  for(const lane of [-3.5,3.5]){const wheel=new THREE.Mesh(new THREE.TorusGeometry(.48,.12,6,12),steel);wheel.rotation.y=Math.PI/2;wheel.position.set(lane,11.35,0);tower.add(wheel)}
+  tower.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});world.add(tower);
  }
- const mm=new THREE.MeshLambertMaterial({color:C.mt,flatShading:true}),sm=new THREE.MeshLambertMaterial({color:C.snow}),q=rng(9);
+ function makeChair(lane,z,phase){const g=new THREE.Group();
+  const hanger=new THREE.Mesh(new THREE.CylinderGeometry(.055,.07,2.1,7),steel);hanger.position.y=-1.05;g.add(hanger);
+  const arm=new THREE.Mesh(new THREE.BoxGeometry(2.9,.12,.14),steel);arm.position.set(0,-2.05,0);g.add(arm);
+  const back=new THREE.Mesh(new THREE.BoxGeometry(2.55,.9,.16),seatMat);back.position.set(0,-2.52,-.36);g.add(back);
+  const pad=new THREE.Mesh(new THREE.BoxGeometry(2.55,.18,.78),cushionMat);pad.position.set(0,-2.92,.02);g.add(pad);
+  const foot=new THREE.Mesh(new THREE.BoxGeometry(2.5,.12,.18),steel);foot.position.set(0,-3.48,.35);g.add(foot);
+  for(const dx of [-1.3,1.3]){const side=new THREE.Mesh(new THREE.BoxGeometry(.12,.48,.12),steel);side.position.set(dx,-2.72,.05);g.add(side)}
+  g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});world.add(g);liftChairs.push({group:g,lane,z,phase,speed:lane<0?17:-17});}
+ for(let z=90,i=0;z<LEN-35;z+=68,i++){makeChair(-3.5,z,i);makeChair(3.5,LEN-z,i)}
+ }
+ const mm=new THREE.MeshStandardMaterial({color:C.mt,flatShading:true,roughness:1}),sm=new THREE.MeshStandardMaterial({color:C.snow,roughness:.92}),q=rng(9);
  for(let i=0;i<18;i++){const z=q()*LEN,x=cx(z)+(q()<.5?-1:1)*(280+q()*300),rr=90+q()*110,h=130+q()*180,y=base(cx(z),z)+h/2-40;
-  const m=new THREE.Mesh(new THREE.ConeGeometry(rr,h,6),mm);m.position.set(x,y,z);world.add(m);
-  const c=new THREE.Mesh(new THREE.ConeGeometry(rr*.38,h*.38,6),sm);c.position.set(x,y+h*.31,z);world.add(c)}
+  const m=new THREE.Mesh(new THREE.ConeGeometry(rr,h,7),mm);m.position.set(x,y,z);m.castShadow=true;world.add(m);
+  const c=new THREE.Mesh(new THREE.ConeGeometry(rr*.38,h*.38,7),sm);c.position.set(x,y+h*.31,z);c.castShadow=true;world.add(c)}
  if(!C.night){
  const cm=new THREE.MeshBasicMaterial({color:0xffffff,fog:false});
  for(let i=0;i<12;i++){const c=new THREE.Group(),zz=q()*LEN,xx=cx(zz)+(q()-.5)*500,yy=base(0,zz)+150+q()*80;
@@ -471,7 +492,10 @@ function hud(){
 }
 let last=0;
 function loop(t){requestAnimationFrame(loop);const dt=Math.min((t-last)/1000||.016,.05);last=t;
- if(state=='play'){update(dt);pstep(dt)}if(P){pose(dt);if(state=='play')hud()}sfx.tick(state=='play'?P:null);R.render(scene,cam)}
+ if(state=='play'){update(dt);pstep(dt)}
+ // Chairs circulate continuously even while the player is in the menu or paused.
+ if(liftChairs.length)for(const c of liftChairs){c.z+=c.speed*dt;if(c.z>LEN-28)c.z=35;if(c.z<35)c.z=LEN-28;const x=cx(c.z)-42+c.lane;c.group.position.set(x,base(x,c.z)+10.8,c.z);c.group.rotation.y=Math.atan2(-(cx(c.z+1)-cx(c.z-1))/2,1)}
+ if(P){pose(dt);if(state=='play')hud()}sfx.tick(state=='play'?P:null);R.render(scene,cam)}
 selCourse(S.course||'peak');applyCourse(S.course||'peak');applyOutfit();buildFeatures('Free Ski');reset(true);show('menu');
 requestAnimationFrame(loop);
 </script>
