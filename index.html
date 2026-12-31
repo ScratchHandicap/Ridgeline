@@ -392,9 +392,20 @@ function calc(){
  return{pts,nm,yN,pN,rN}
 }
 function land(gh){
- const imp=Math.max(0,-P.vy-6),at=P.at,c=calc();
- if(at>.25){sfx.land(imp);puff(P.x,gh+.2,P.z,0,3,0,Math.min(40,10+imp*2))}
- P.y=gh;P.air=false;P.pvy=Math.min(P.vy,0)*.2;
+  const imp = Math.max(0, -P.vy - 5.5);
+  const at = P.at;
+  const c = calc();
+
+  // Stronger landing thump
+  if(at > 0.22){
+    sfx.land(imp);
+    puff(P.x, gh + 0.25, P.z, 0, 4 + imp * 0.6, 0, Math.min(55, 14 + imp * 3.5));
+  }
+
+  P.y = gh;
+  P.air = false;
+  P.pvy = Math.min(P.vy, 0) * 0.18;   // less bounce
+
  const sp=Math.hypot(P.vx,P.vz);if(sp>1){P.hd=clamp(Math.atan2(-P.vx,P.vz),-1.35,1.35);P.v=sp}
  const onSkis=Math.abs(P.pitch-c.pN*2*Math.PI)<1&&Math.abs(P.roll-c.rN*2*Math.PI)<1; // head/back/side landing = wipeout
  P.yaw=P.pitch=P.roll=0;P.bh=P.bv=0;
@@ -421,36 +432,147 @@ function update(dt){
   ls.position.set(lx,hf(lx,lz)+.08,lz);ls.rotation.y=-P.hd+(1-f)*4;
   if(P.crash<=0){P.tum=0;P.hd=0;ls.visible=false;skis.visible=true}}
  if(!P.air){
-  const gx=(hf(P.x+1,P.z)-hf(P.x-1,P.z))/2,gz=(hf(P.x,P.z+1)-hf(P.x,P.z-1))/2,fx=-Math.sin(P.hd),fz=Math.cos(P.hd),d=gx*fx+gz*fz;
-  let a=-d*14+(up?5:0)-(P.v*.05+P.v*P.v*.0016)-(dn?24:0)-Math.abs(turn)*P.v*.1-clamp((Math.abs(P.x-cx(P.z))-24)/16,0,1)*(P.v*.22+1.5); // extra drag in the deep snow toward the trees
-  if(fin)a-=P.v*.6+4;
-  P.v=crashed?0:clamp(P.v+a*dt,0,MAXV);
-  if(!crashed&&inPipe(P.x,P.z)){const rx=-Math.cos(P.hd),rz=-Math.sin(P.hd);P.hd-=(gx*rx+gz*rz)*2.5*dt} // gravity pulls you back down the pipe wall
-  P.hd=clamp(P.hd+turn*dt*S.sens*(1.7-Math.min(P.v,40)/40),-1.35,1.35);
-  const vx=-Math.sin(P.hd)*P.v,vz=Math.cos(P.hd)*P.v;let nx=P.x+vx*dt;const nz=P.z+vz*dt;
-  const cc=cx(nz);nx=clamp(nx,cc-125,cc+125);
-  const gh=hf(nx,nz),vyS=(gh-P.y)/dt,ball=P.y+(P.pvy-GR*dt)*dt;
-  P.x=nx;P.z=nz;P.vx=vx;P.vz=vz;
-  if(!crashed&&P.v>5&&Math.random()<P.v*.05*(1+Math.abs(turn)*1.5))puff(P.x+Math.sin(P.hd)*.9,P.y+.15,P.z-Math.cos(P.hd)*.9,Math.sin(P.hd)*2-turn*1.5,1.2,-Math.cos(P.hd)*2,1);
-  const sp=K[' '];if(crashed||P.v<=3)P.ch=0;else if(sp)P.ch=Math.min(1,P.ch+dt/.6);
-  const doPop=P.rel&&P.ch>.05&&!crashed;P.rel=false;if(!sp&&!doPop)P.ch=0;
-  if(doPop){const c=P.ch;leave(vyS+2.5+5.5*c);say(c>.9?'FULL POP!':'POP!',.5);sfx.pop()}
-  else if(!crashed&&ball>gh+.8&&P.v>2){let v0=P.pvy-GR*dt;if(v0>0&&!inPipe(P.x,P.z)){v0*=.3;say('NO POP - hold SPACE, release at the lip',1.2)}leave(v0)}
-  else{P.y=gh;P.pvy=vyS}
-  P.lean+=((P.sw?-turn:turn)*.35-P.lean)*Math.min(1,dt*7);P.tilt+=(-Math.atan(d)-P.tilt)*Math.min(1,dt*10);
+  // Better slope sampling
+  const gx = (hf(P.x+1.2,P.z) - hf(P.x-1.2,P.z)) / 2.4;
+  const gz = (hf(P.x,P.z+1.2) - hf(P.x,P.z-1.2)) / 2.4;
+  const fx = -Math.sin(P.hd), fz = Math.cos(P.hd);
+  const slopeForce = gx*fx + gz*fz;
+
+  // Stronger gravity pull down the hill + momentum
+  let accel = -slopeForce * 18.5;                 // stronger slope pull
+  accel += (up ? 6.8 : 0);                        // stronger push
+  accel -= (dn ? 28 : 0);                         // stronger brake
+  accel -= P.v * 0.042 + P.v*P.v * 0.0011;        // better drag curve
+  accel -= Math.abs(turn) * P.v * 0.14;           // turning costs speed
+
+  // Extra drag in deep snow near trees
+  const edge = Math.abs(P.x - cx(P.z)) - 24;
+  if(edge > 0) accel -= edge * 0.9 + P.v * 0.18;
+
+  P.v = crashed ? 0 : clamp(P.v + accel * dt, 0, MAXV);
+
+  // Better edge / carving feel
+  const turnRate = S.sens * (2.15 - Math.min(P.v, 32)/38);
+  P.hd = clamp(P.hd + turn * dt * turnRate, -1.38, 1.38);
+
+  // Pipe gravity (stronger)
+  if(!crashed && inPipe(P.x, P.z)){
+    const rx = -Math.cos(P.hd), rz = -Math.sin(P.hd);
+    P.hd -= (gx*rx + gz*rz) * 3.8 * dt;
+  }
+
+  const vx = -Math.sin(P.hd) * P.v;
+  const vz =  Math.cos(P.hd) * P.v;
+  let nx = P.x + vx * dt;
+  const nz = P.z + vz * dt;
+  const cc = cx(nz);
+  nx = clamp(nx, cc - 125, cc + 125);
+
+  const gh = hf(nx, nz);
+  const vyS = (gh - P.y) / dt;
+  const ball = P.y + (P.pvy - GR * dt) * dt;
+
+  P.x = nx; P.z = nz; P.vx = vx; P.vz = vz;
+
+  // Snow spray when turning hard
+  if(!crashed && P.v > 6 && Math.random() < P.v * 0.055 * (1 + Math.abs(turn)*2.2)){
+    puff(P.x + Math.sin(P.hd)*.9, P.y+.18, P.z - Math.cos(P.hd)*.9,
+         Math.sin(P.hd)*2.4 - turn*2.1, 1.6, -Math.cos(P.hd)*2.4, 2);
+  }
+
+  // Charge pop
+  const sp = K[' '];
+  if(crashed || P.v <= 3.5) P.ch = 0;
+  else if(sp) P.ch = Math.min(1, P.ch + dt / 0.55);
+
+  const doPop = P.rel && P.ch > 0.06 && !crashed;
+  P.rel = false;
+  if(!sp && !doPop) P.ch = 0;
+
+  if(doPop){
+    const c = P.ch;
+    leave(vyS + 3.2 + 6.8 * c);          // stronger, more satisfying pop
+    say(c > 0.92 ? 'FULL POP!' : 'POP!', 0.55);
+    sfx.pop();
+  }
+  else if(!crashed && ball > gh + 0.75 && P.v > 2.2){
+    let v0 = P.pvy - GR * dt;
+    if(v0 > 0 && !inPipe(P.x, P.z)){
+      v0 *= 0.28;
+      say('NO POP – hold SPACE, release at the lip', 1.3);
+    }
+    leave(v0);
+  }
+  else {
+    // Stronger ground stickiness
+    P.y = gh;
+    P.pvy = vyS * 0.85;
+  }
+
+  // Better lean / edge feel
+  P.lean += ((P.sw ? -turn : turn) * 0.48 - P.lean) * Math.min(1, dt * 9);
+  P.tilt += (-Math.atan(slopeForce) - P.tilt) * Math.min(1, dt * 11);
  }else{
-  const sh=K.shift,q=K.q,e=K.e,up=K.w||K.arrowup,dn=K.s||K.arrowdown,l=K.a||K.arrowleft,r=K.d||K.arrowright;
-  P.rel=false;if(C.pipe&&inPipe(P.x,P.z,16)&&Math.abs(P.x-C.pipe.xp)>5)P.vx-=(P.x-C.pipe.xp)*6*dt; // keep pipe airs over the pipe
-  P.vy-=GR*dt;P.x+=P.vx*dt;P.y+=P.vy*dt;P.z+=P.vz*dt;P.at+=dt;
-  const ty=((q?1:0)-(e?1:0))*9,tp=sh?P.wp:((up?1:0)-(dn?1:0))*7,tr=sh?P.wr:((l?1:0)-(r?1:0))*7;
-  const ky=q||e,kp=!sh&&(up||dn),kr=!sh&&(l||r);
-  P.wy+=(ty-P.wy)*Math.min(1,dt*(ky?5:8));P.wp+=(tp-P.wp)*Math.min(1,dt*(kp?5:8));P.wr+=(tr-P.wr)*Math.min(1,dt*(kr?5:8));
-  if(!ky&&!sh)P.yaw+=(Math.round(P.yaw/Math.PI)*Math.PI-P.yaw)*Math.min(1,dt*(P.y-hf(P.x,P.z)<3&&P.vy<0?7:1.2));
-  if(!kp&&!sh)P.pitch+=(Math.round(P.pitch/6.2832)*6.2832-P.pitch)*Math.min(1,dt*1.8);
-  if(!kr&&!sh)P.roll+=(Math.round(P.roll/6.2832)*6.2832-P.roll)*Math.min(1,dt*1.8);
-  P.yaw+=P.wy*dt;P.pitch+=P.wp*dt;P.roll+=P.wr*dt;
-  if(sh){P.grab=up&&l?'JAPAN':up&&r?'METHOD':dn&&l?'STALEFISH':up?'NOSE':dn?'TAIL':l?'SAFETY':r?'INDY':'MUTE';P.gt+=dt;if(P.gt>.15)P.grabs.add(P.grab)}else{P.gt=0;P.grab=''}
-  const gh=hf(P.x,P.z);if(P.y<=gh&&P.vy<0)land(gh);
+  const sh = K.shift;
+  const q = K.q, e = K.e;
+  const up = K.w || K.arrowup;
+  const dn = K.s || K.arrowdown;
+  const l = K.a || K.arrowleft;
+  const r = K.d || K.arrowright;
+
+  P.rel = false;
+
+  // Stronger pipe wall attraction in air
+  if(C.pipe && inPipe(P.x, P.z, 16) && Math.abs(P.x - C.pipe.xp) > 5){
+    P.vx -= (P.x - C.pipe.xp) * 8.5 * dt;
+  }
+
+  // Better gravity + air resistance
+  P.vy -= GR * 1.08 * dt;
+  P.vx *= (1 - 0.18 * dt);   // slight air drag
+  P.vz *= (1 - 0.18 * dt);
+
+  P.x += P.vx * dt;
+  P.y += P.vy * dt;
+  P.z += P.vz * dt;
+  P.at += dt;
+
+  // Rotation rates
+  const ty = ((q?1:0) - (e?1:0)) * 9.5;
+  const tp = sh ? P.wp : ((up?1:0) - (dn?1:0)) * 7.6;
+  const tr = sh ? P.wr : ((l?1:0) - (r?1:0)) * 7.6;
+
+  const ky = q || e;
+  const kp = !sh && (up || dn);
+  const kr = !sh && (l || r);
+
+  P.wy += (ty - P.wy) * Math.min(1, dt * (ky ? 6 : 9));
+  P.wp += (tp - P.wp) * Math.min(1, dt * (kp ? 6 : 9));
+  P.wr += (tr - P.wr) * Math.min(1, dt * (kr ? 6 : 9));
+
+  // Better auto-straighten near ground
+  const nearGround = (P.y - hf(P.x, P.z) < 3.2) && P.vy < 0;
+  if(!ky && !sh) P.yaw += (Math.round(P.yaw / Math.PI) * Math.PI - P.yaw) * Math.min(1, dt * (nearGround ? 9 : 1.4));
+  if(!kp && !sh) P.pitch += (Math.round(P.pitch / 6.2832) * 6.2832 - P.pitch) * Math.min(1, dt * (nearGround ? 8 : 2.0));
+  if(!kr && !sh) P.roll  += (Math.round(P.roll  / 6.2832) * 6.2832 - P.roll)  * Math.min(1, dt * (nearGround ? 8 : 2.0));
+
+  P.yaw   += P.wy * dt;
+  P.pitch += P.wp * dt;
+  P.roll  += P.wr * dt;
+
+  // Grabs
+  if(sh){
+    P.grab = up&&l ? 'JAPAN' : up&&r ? 'METHOD' : dn&&l ? 'STALEFISH' :
+             up ? 'NOSE' : dn ? 'TAIL' : l ? 'SAFETY' : r ? 'INDY' : 'MUTE';
+    P.gt += dt;
+    if(P.gt > 0.14) P.grabs.add(P.grab);
+  } else {
+    P.gt = 0;
+    P.grab = '';
+  }
+
+  const gh = hf(P.x, P.z);
+  if(P.y <= gh && P.vy < 0) land(gh);
  }
  if(P.crash<=0)treeHit();
  P.ga+=((P.air&&K.shift?1:0)-P.ga)*Math.min(1,dt*12);
